@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>RadioLink T8FB Joystick</title>
+<style>
+body { font-family: monospace; background: #111; color: #0f0; padding: 20px; }
+button { font-size: 18px; padding: 10px 20px; cursor: pointer; }
+#status { margin: 10px 0; }
+#channels { font-size: 24px; white-space: pre; margin-top: 20px; }
+.bar-container { display: inline-block; width: 200px; height: 16px; background: #333; vertical-align: middle; margin-left: 8px; }
+.bar { height: 100%; background: #0f0; }
+</style>
+</head>
+<body>
+<button id="connectBtn">Connect RadioLink T8FB</button>
+<div id="status">Not connected</div>
+<div id="channels"></div>
+
+<script>
+const SERVICE_FFE0 = 0xFFE0;
+const SERVICE_FFEA = 0xFFEA;
+const SERVICE_FF90 = 0xFF90;
+const CHAR_FFE4 = 0xFFE4;
+const CHAR_FFEB = 0xFFEB;
+const CHAR_FF9A = 0xFF9A;
+
+const BASE_KEY = [0x31,0x32,0x33,0x34,0x35,0x36,0x37,0x38,
+                  0x39,0x30,0x31,0x32,0x33,0x34,0x35,0x36];
+const BASE_IV  = [0x5A,0x31,0x00,0x00,0x00,0x00,0x36,0x37,
+                  0x38,0x39,0x30,0x31,0x32,0x33,0x00,0x01];
+
+let deviceKey = null;
+let aesCounter = 0;
+let aesImportedKey = null;
+
+function status(msg) {
+  document.getElementById('status').textContent = msg;
+}
+
+async function aesEcbEncrypt(keyBytes, block) {
+  const k = await crypto.subtle.importKey('raw', new Uint8Array(keyBytes),
+    { name: 'AES-CBC', length: 128 }, false, ['encrypt']);
+  // ECB via CBC with zero IV and single block
+  const iv = new Uint8Array(16);
+  const ct = await crypto.subtle.encrypt({ name: 'AES-CBC', iv }, k, new Uint8Array(block));
+  return new Uint8Array(ct).slice(0, 16);
+}
+
+async function aesDecrypt(data) {
+  if (!deviceKey) return data;
+
+  const key = [...BASE_KEY];
+  const blk = [...BASE_IV];
+
+  key[0]  = deviceKey[0];
+  key[5]  = deviceKey[1];
+  key[10] = deviceKey[2];
+  key[15] = deviceKey[3];
+  blk[7]  = deviceKey[4];
+  blk[9]  = deviceKey[5];
+  blk[11] = deviceKey[6];
+  blk[13] = deviceKey[7];
+
+  const c = aesCounter++;
+  blk[2] = (c >> 24) & 0xFF;
+  blk[3] = (c >> 16) & 0xFF;
+  blk[4] = (c >> 8) & 0xFF;
+  blk[5] = c & 0xFF;
+  blk[0] = 0x5A;
+
+  const out = new Uint8Array(data);
+  const numBlocks = Math.ceil(out.length / 16);
+
+  for (let b = 0; b < numBlocks; b++) {
+    blk[15] = b + 1;
+    const ks = await aesEcbEncrypt(key, blk);
+    const start = b * 16;
+    const end = Math.min(start + 16, out.length);
+    for (let i = start; i < end; i++)
+      out[i] ^= ks[i - start];
+  }
+
+  return out;
+}
+
+function sleep(ms) {
+  return new Promise(r => setTimeout(r, ms));
+}
+
+function renderChannels(channels) {
+  const el = document.getElementById('channels');
+  let html = '';
+  for (let i = 0; i < channels.length; i++) {
+    const v = channels[i];
+    const pct = Math.max(0, Math.min(100, (v / 2000) * 100));
+    html += `CH${i+1}: ${String(v).padStart(4)} `;
+    html += `<span class="bar-container"><span class="bar" style="width:${pct}%"></span></span>\n`;
+  }
+  el.innerHTML = html;
+}
+
+document.getElementById('connectBtn').addEventListener('click', async () => {
+  try {
+    status('Requesting device...');
+    const device = await navigator.bluetooth.requestDevice({
+      filters: [{ namePrefix: 'RadioLink' }],
+      optionalServices: [SERVICE_FFE0, SERVICE_FFEA, SERVICE_FF90]
+    });
+
+    status('Connecting...');
+    const server = await device.gatt.connect();
+
+    // Discover services
+    const [svcFFE0, svcFFEA, svcFF90] = await Promise.all([
+      server.getPrimaryService(SERVICE_FFE0),
+      server.getPrimaryService(SERVICE_FFEA),
+      server.getPrimaryService(SERVICE_FF90)
+    ]);
+
+    const [charFFE4, charFFEB, charFF9A] = await Promise.all([
+      svcFFE0.getCharacteristic(CHAR_FFE4),
+      svcFFEA.getCharacteristic(CHAR_FFEB),
+      svcFF90.getCharacteristic(CHAR_FF9A)
+    ]);
+
+    // Step 1: subscribe FFE4
+    status('1/5 subscribe FFE4');
+    charFFE4.addEventListener('characteristicvaluechanged', onFFE4Data);
+    await charFFE4.startNotifications();
+    await sleep(300);
+
+    // Step 2: subscribe FFEB
+    status('2/5 subscribe FFEB');
+    await charFFEB.startNotifications();
+    await sleep(300);
+
+    // Step 3: subscribe FF9A
+    status('3/5 subscribe FF9A');
+    charFF9A.addEventListener('characteristicvaluechanged', onFF9AData);
+    await charFF9A.startNotifications();
+    await sleep(500);
+
+    // Step 4: send AES key
+    const myKey = new Uint8Array(9);
+    let sum = 0;
+    for (let i = 0; i < 8; i++) {
+      myKey[i] = Math.floor(Math.random() * 256);
+      sum += myKey[i];
+    }
+    myKey[8] = sum & 0xFF;
+
+    status('4/5 sending AES key...');
+    await charFF9A.writeValueWithResponse(myKey);
+
+    status('5/5 waiting for device key...');
+
+    device.addEventListener('gattserverdisconnected', () => {
+      status('Disconnected');
+      deviceKey = null;
+    });
+
+  } catch (err) {
+    status('Error: ' + err.message);
+    console.error(err);
+  }
+});
+
+function onFF9AData(event) {
+  const data = new Uint8Array(event.target.value.buffer);
+  if (data.length === 9) {
+    let sum = 0;
+    for (let i = 0; i < 8; i++) sum += data[i];
+    if ((sum & 0xFF) === data[8]) {
+      deviceKey = data.slice(0, 8);
+      aesCounter = 0;
+      status('Connected — live data streaming');
+    } else {
+      status('AES checksum mismatch');
+    }
+  } else if (data.length === 3) {
+    deviceKey = null;
+    status('Device disabled AES');
+  }
+}
+
+async function onFFE4Data(event) {
+  const raw = new Uint8Array(event.target.value.buffer);
+  if (raw.length < 2) return;
+
+  let buf = raw;
+  if (deviceKey) {
+    buf = await aesDecrypt(raw);
+  }
+
+  if (buf[0] !== 0xFE) return;
+
+  // 0x18: live channel values (8 x 16-bit BE)
+  if (buf[1] === 0x18 && buf.length >= 18) {
+    const channels = [];
+    for (let i = 0; i < 8; i++)
+      channels.push((buf[2 + i*2] << 8) | buf[3 + i*2]);
+    renderChannels(channels);
+    return;
+  }
+
+  // 0x17: basic channel data
+  if (buf[1] === 0x17 && buf.length >= 18) {
+    const channels = [];
+    for (let i = 0; i < 8; i++)
+      channels.push((buf[2 + i*2] << 8) | buf[3 + i*2]);
+    renderChannels(channels);
+  }
+}
+</script>
+</body>
+</html>
