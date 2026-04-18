@@ -48,7 +48,9 @@ async function aesEcbEncrypt(keyBytes, block) {
 }
 
 async function aesDecrypt(data) {
-  if (!deviceKey) return data;
+  if (!deviceKey) {
+    return data;
+  }
 
   const key = [...BASE_KEY];
   const blk = [...BASE_IV];
@@ -77,8 +79,9 @@ async function aesDecrypt(data) {
     const ks = await aesEcbEncrypt(key, blk);
     const start = b * 16;
     const end = Math.min(start + 16, out.length);
-    for (let i = start; i < end; i++)
+    for (let i = start; i < end; i++) {
       out[i] ^= ks[i - start];
+    }
   }
 
   return out;
@@ -170,7 +173,9 @@ function onFF9AData(event) {
   const data = new Uint8Array(event.target.value.buffer);
   if (data.length === 9) {
     let sum = 0;
-    for (let i = 0; i < 8; i++) sum += data[i];
+    for (let i = 0; i < 8; i++) {
+      sum += data[i];
+    }
     if ((sum & 0xFF) === data[8]) {
       deviceKey = data.slice(0, 8);
       aesCounter = 0;
@@ -186,20 +191,25 @@ function onFF9AData(event) {
 
 async function onFFE4Data(event) {
   const raw = new Uint8Array(event.target.value.buffer);
-  if (raw.length < 2) return;
+  if (raw.length < 2) {
+    return;
+  }
 
   let buf = raw;
   if (deviceKey) {
     buf = await aesDecrypt(raw);
   }
 
-  if (buf[0] !== 0xFE) return;
+  if (buf[0] !== 0xFE) {
+    return;
+  }
 
   // 0x18: live channel values (8 x 16-bit BE)
   if (buf[1] === 0x18 && buf.length >= 18) {
     const channels = [];
-    for (let i = 0; i < 8; i++)
+    for (let i = 0; i < 8; i++) {
       channels.push((buf[2 + i*2] << 8) | buf[3 + i*2]);
+    }
     renderChannels(channels);
     return;
   }
@@ -207,8 +217,9 @@ async function onFFE4Data(event) {
   // 0x17: basic channel data
   if (buf[1] === 0x17 && buf.length >= 18) {
     const channels = [];
-    for (let i = 0; i < 8; i++)
+    for (let i = 0; i < 8; i++) {
       channels.push((buf[2 + i*2] << 8) | buf[3 + i*2]);
+    }
     renderChannels(channels);
   }
 }

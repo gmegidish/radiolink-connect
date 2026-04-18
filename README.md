@@ -87,8 +87,9 @@ These contain settings like channel reverse flags, subtrim, endpoints, and fails
 ## Building (macOS native)
 
 ```
+cd objc
 make
-./joystick_ble
+./radiolink
 ```
 
 Requires macOS with CoreBluetooth. The binary connects to the transmitter, performs the AES handshake, and prints 8 channel values to stdout, updating in place with `\r`.

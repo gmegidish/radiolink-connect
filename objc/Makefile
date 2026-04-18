@@ -2,10 +2,10 @@ CC = cc
 FRAMEWORKS = -framework Foundation -framework CoreBluetooth
 CFLAGS = -fobjc-arc -Wall
 
-joystick_ble: joystick.m
+radiolink: radiolink.m
 	$(CC) $(CFLAGS) -o $@ $< $(FRAMEWORKS)
 
 clean:
-	rm -f joystick_ble
+	rm -f radiolink
 
 .PHONY: clean
