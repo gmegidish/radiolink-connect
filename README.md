@@ -1,14 +1,16 @@
-# RadioLink T8FB BLE Joystick Reader
+# 🎮 RadioLink T8FB BLE Transmitter Reader
 
 Read live channel data from a RadioLink T8FB RC transmitter over Bluetooth Low Energy on macOS and in the browser.
 
-## BLE Protocol
+![Screenshot](screenshot.png)
+
+## 📡 BLE Protocol
 
 The T8FB uses a SinoWealth BLE module with custom GATT services.
 
 ### GATT Overview
 
-BLE devices expose data through GATT (Generic Attribute Profile) — a hierarchy of **services** (groups of related data) and **characteristics** (individual data endpoints that can be read, written, or subscribed to for notifications). The T8FB's BLE module (made by SinoWealth) defines several custom services for transmitting joystick data and exchanging encryption keys.
+BLE devices expose data through GATT (Generic Attribute Profile) — a hierarchy of **services** (groups of related data) and **characteristics** (individual data endpoints that can be read, written, or subscribed to for notifications). The T8FB's BLE module (made by SinoWealth) defines several custom services for transmitting transmitter data and exchanging encryption keys.
 
 ### Services and Characteristics
 
@@ -84,7 +86,7 @@ Last byte: 0xFE (trailer)
 
 These contain settings like channel reverse flags, subtrim, endpoints, and failsafe values. They do not reflect live stick positions.
 
-## Building (macOS native)
+## 🔨 Building (macOS native)
 
 ```
 cd objc
@@ -94,7 +96,7 @@ make
 
 Requires macOS with CoreBluetooth. The binary connects to the transmitter, performs the AES handshake, and prints 8 channel values to stdout, updating in place with `\r`.
 
-## Browser (Web Bluetooth)
+## 🌐 Browser (Web Bluetooth)
 
 Serve `index.html` over localhost:
 
@@ -105,3 +107,7 @@ npx serve .
 Open in Chrome and click **Connect RadioLink T8FB**. The page connects via Web Bluetooth, performs the same AES handshake, and displays live channel values with bar graphs.
 
 > Web Bluetooth requires Chrome. Safari and Firefox do not support it.
+
+## 📄 License
+
+Licensed under the [Apache License, Version 2.0](LICENSE).
